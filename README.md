@@ -21,7 +21,7 @@ Background. ADD auto-extracts local tar archives while COPY does not. On top of 
 ## Running it
 
 ```sh
-python -m pakul sample.docker
+python3 src/main.py sample.docker
 ```
 
 From code:
