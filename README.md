@@ -1,27 +1,18 @@
 # pakul
 
-pakul: point it at your Dockerfiles, get a list of pin digest findings, nothing more.
+pakul is a Python utility that inspects archives for entry dedupe issues and returns a precise exit code.
 
-pakul - pin digest for Dockerfiles, in Python
+pakul - entry dedupe for archives, in Python
 
+## More docs
 
-## Documentation
-
-- [Usage guide](./USAGE.md): commands, flags and exit codes
-- [Design notes](./DESIGN.md): scope and the decisions behind the output format
-- [FAQ](./FAQ.md): common questions about pin digest
-- [Changelog](./CHANGELOG.md): what changed in each release
-- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
-- [Releases](https://github.com/gomyx/pakul/releases) and [wiki](https://github.com/gomyx/pakul/wiki)
-
-## Motivation
-
-Background. ADD auto-extracts local tar archives while COPY does not. On top of that, build arguments declared before FROM are only visible to FROM lines.
+- [Usage](./USAGE.md)
+- [Design](./DESIGN.md)
 
 ## Running it
 
 ```sh
-python3 src/main.py sample.docker
+python -m pakul sample.zip
 ```
 
 From code:
@@ -29,17 +20,15 @@ From code:
 ```python
 from main import run
 
-code = run(["--write", "sample.docker"])
+code = run(["--fail-fast", "sample.zip"])
 raise SystemExit(code)
 ```
 
 Exit codes: 0 clean, 1 findings, 2 unreadable input.
 
-## What it catches
+## Motivation
 
-- Each RUN line creates a layer, so cleanup in a later line does not shrink the image.
-- The latest tag is mutable and breaks reproducible builds.
-- A .dockerignore file controls what reaches the build context.
+The short version: a small archive can expand to a huge size (decompression bombs). Also, ZIP file names have no fixed encoding unless the UTF-8 flag is set.
 
 ## Getting it
 
@@ -49,39 +38,60 @@ pip install git+https://github.com/gomyx/pakul
 
 Single file, standard library only. Works on Python 3.10 or newer.
 
+## What it catches
+
+- Tar stores Unix permissions and owners that zip usually does not.
+- Entries with ../ in the name can write outside the target directory (zip slip).
+- The central directory at the end of a zip is the authoritative index.
+- Timestamps in zip have two-second resolution and no time zone.
+
 ## Flags
 
 | Option | Effect |
 |---|---|
-| `--format ndjson` | one JSON object per finding |
 | `--silent` | suppress output; rely on the exit code |
-| `--limit N` | inspect at most N instructions |
 | `--write` | save a repaired copy as <input>.fixed |
+| `--format ndjson` | one JSON object per finding |
+| `--limit N` | inspect at most N entrys |
 
 ## Known gaps
 
-Malformed instructions are flagged, not repaired.
+Only the common dialects are covered; exotic ones are reported as unknown.
+
+## Questions
+
+**Will it modify my archives?**
+No. `--write` creates a separate file and leaves the original alone.
+
+**Does it work in pipelines?**
+That is the main use. Check the exit code, or parse the ndjson.
+
+**Why one file?**
+So it can be vendored into a repo and reviewed in a few minutes.
+
+**How big can inputs be?**
+Inputs are processed entry by entry, so size is bounded by disk, not memory.
+
 
 ## Helping out
 
-If it mis-reports something, attach the input; that is all I need.
+Bug reports with a tiny reproducing entry get fixed first.
 
-## Notes on Dockerfiles
+## Notes on archives
 
-ADD auto-extracts local tar archives while COPY does not. Build arguments declared before FROM are only visible to FROM lines. Each RUN line creates a layer, so cleanup in a later line does not shrink the image. The latest tag is mutable and breaks reproducible builds. A .dockerignore file controls what reaches the build context. Shell-form CMD runs under /bin/sh -c and does not receive signals directly.
+A small archive can expand to a huge size (decompression bombs). ZIP file names have no fixed encoding unless the UTF-8 flag is set. Tar stores Unix permissions and owners that zip usually does not. Entries with ../ in the name can write outside the target directory (zip slip). The central directory at the end of a zip is the authoritative index. Timestamps in zip have two-second resolution and no time zone.
 
 ## Sample output
 
 ```
-pakul [repair] instruction #1: ADD auto-extracts local tar archives while COPY does not
-pakul [note] instruction #2: build arguments declared before FROM are only visible to FRO
-pakul [pass] instruction #3: each RUN line creates a layer, so cleanup in a later line do
-pakul [pass] instruction #4: the latest tag is mutable and breaks reproducible builds
-pakul [note] instruction #5: a .dockerignore file controls what reaches the build context
-pakul [repair] instruction #6: shell-form CMD runs under /bin/sh -c and does not receive si
-pakul [note] instruction #7: ADD auto-extracts local tar archives while COPY does not
-pakul [repair] instruction #8: build arguments declared before FROM are only visible to FRO
-pakul [pass] instruction #9: each RUN line creates a layer, so cleanup in a later line do
+pakul [repair] entry #1: a small archive can expand to a huge size (decompression bom
+pakul [repair] entry #2: ZIP file names have no fixed encoding unless the UTF-8 flag 
+pakul [note] entry #3: tar stores Unix permissions and owners that zip usually does
+pakul [note] entry #4: entries with ../ in the name can write outside the target di
+pakul [pass] entry #5: the central directory at the end of a zip is the authoritati
+pakul [repair] entry #6: timestamps in zip have two-second resolution and no time zon
+pakul [pass] entry #7: a small archive can expand to a huge size (decompression bom
+pakul [note] entry #8: ZIP file names have no fixed encoding unless the UTF-8 flag 
 ```
 
 ## Tests
@@ -90,8 +100,8 @@ Each rule has a fixture under tests/ and an expected report; the runner diffs th
 
 ## Choices made
 
-Strict by default, with flags to loosen. Ambiguity is reported, never guessed. Findings go to stdout, diagnostics to stderr.
+Output is ordered and reproducible. Strict by default, with flags to loosen. Flags only, no config file.
 
 ## History
 
-- v0.1.0: initial tagged release.
+- main: work in progress.
